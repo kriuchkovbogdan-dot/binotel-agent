@@ -74,6 +74,18 @@ if not mark.exists() or mark.read_text() != sha:
     mark.write_text(sha)
     print("Вход в Binotel перенесён на сервер.")
 
+# 3б) разово дослать в Telegram звонки за прошлые дни: BACKFILL_DATES=14.12.2026,13.12.2026
+os.chdir(APP)
+done_f = DATA / "backfill_done.json"
+done = set(json.loads(done_f.read_text())) if done_f.exists() else set()
+for d in [x.strip() for x in os.environ.get("BACKFILL_DATES", "").split(",") if x.strip()]:
+    if d in done:
+        continue
+    print("Разовый разбор и отправка в Telegram за", d, flush=True)
+    if subprocess.call([sys.executable, "main.py", "--date", d]) == 0:
+        done.add(d)
+        done_f.write_text(json.dumps(sorted(done)))
+
 # 4) запуск агента. По умолчанию — постоянная работа, проверка каждые LOOP_MIN минут.
 args = os.environ.get("AGENT_ARGS", "").strip() or f"--loop {int(os.environ.get('LOOP_MIN', '30'))}"
 print("Запуск: python main.py", args, flush=True)
