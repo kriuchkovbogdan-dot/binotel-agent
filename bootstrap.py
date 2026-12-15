@@ -74,36 +74,13 @@ if not mark.exists() or mark.read_text() != sha:
     mark.write_text(sha)
     print("Вход в Binotel перенесён на сервер.")
 
-# 3а) проверка Telegram: какие группы нашёл бот, и одно приветствие в каждую
-if os.environ.get("TELEGRAM_BOT_TOKEN", "").strip():
-    os.chdir(APP)
-    try:
-        import telegram_out as tgo
-        bot = tgo.Bot(os.environ["TELEGRAM_BOT_TOKEN"].strip())
-        me = bot.call("getMe")
-        print("Telegram-бот:", "@" + me.get("username", "?"), flush=True)
-        chats = tgo.find_chats(cfg, bot)
-        known = tgo._load(tgo.CHATS, {})
-        print("Группы, которые видит бот:", known or "НИ ОДНОЙ (добавьте бота в группы заново)", flush=True)
-        names = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач"}
-        hello_f = DATA / "telegram_hello.json"
-        hello = set(json.loads(hello_f.read_text())) if hello_f.exists() else set()
-        for prof, cid in chats.items():
-            print(f"  {names.get(prof, prof)} -> {cid} ({known.get(str(cid), '')})", flush=True)
-            if f"{prof}|{cid}" in hello:
-                continue
-            try:
-                bot.call("sendMessage", {"chat_id": cid, "text": f"✅ Агент підключено ({names.get(prof, prof)}). "
-                                         "Сюди надходитимуть дзвінки з групами VIP ПОТЕНЦІАЛ і ГОТОВИЙ РОЗБИРАТИСЬ."})
-                hello.add(f"{prof}|{cid}")
-                hello_f.write_text(json.dumps(sorted(hello)))
-            except Exception as e:
-                print(f"  Не удалось написать в группу {names.get(prof, prof)}: {e}", flush=True)
-        for prof in ("partners", "mazur", "kozak"):
-            if prof not in chats:
-                print(f"  Группа для {names[prof]} НЕ найдена", flush=True)
-    except Exception as e:
-        print("Проверка Telegram не прошла:", e, flush=True)
+# 3а) проверка Telegram: какие группы видит бот, и одно приветствие в каждую
+os.chdir(APP)
+try:
+    import telegram_out
+    telegram_out.hello(cfg)
+except Exception as e:
+    print("Проверка Telegram не прошла:", e, flush=True)
 
 # 3б) разово дослать в Telegram звонки за прошлые дни: BACKFILL_DATES=14.12.2026,13.12.2026
 os.chdir(APP)

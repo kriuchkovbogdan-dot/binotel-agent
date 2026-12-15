@@ -80,13 +80,19 @@ def find_chats(cfg, bot):
     """Профіль -> chat_id. Беремо з налаштувань, інакше шукаємо канали, куди додали бота."""
     known = _load(CHATS, {})
     try:
-        for u in bot.call("getUpdates", {"allowed_updates": json.dumps(["my_chat_member", "channel_post"])}):
-            chat = (u.get("my_chat_member") or {}).get("chat") or (u.get("channel_post") or {}).get("chat")
-            if chat and chat.get("type") in ("channel", "supergroup", "group") and known.get(str(chat["id"])) != "__migrated__":
-                known[str(chat["id"])] = chat.get("title", "")
+        ups = bot.call("getUpdates", {"allowed_updates": json.dumps(
+            ["message", "my_chat_member", "channel_post", "chat_member", "edited_message"])})
+        print(f"Telegram: оновлень від бота {len(ups)}", flush=True)
+        for u in ups:
+            for k in ("my_chat_member", "chat_member", "message", "edited_message", "channel_post"):
+                chat = (u.get(k) or {}).get("chat")
+                if chat and chat.get("type") in ("channel", "supergroup", "group") \
+                        and known.get(str(chat["id"])) != "__migrated__":
+                    known[str(chat["id"])] = chat.get("title", "")
         _save(CHATS, known)
     except Exception as e:
         log.warning("Не вдалося прочитати канали бота: %s", e)
+        print("Telegram getUpdates ошибка:", e, flush=True)
     result = {}
     tg = cfg.get("telegram") or {}
     for prof, words in MATCH.items():
@@ -160,3 +166,37 @@ def push(cfg, items):
         log.info("Немає Telegram-каналу для: %s (додайте бота адміністратором у канал з прізвищем менеджера)",
                  ", ".join(sorted(missing)))
     return ok
+
+
+NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач"}
+HELLO = Path("data/telegram_hello.json")
+
+
+def hello(cfg):
+    """Знаходить групи і один раз пише в кожну «✅ Агент підключено». Пише в лог, що знайшов."""
+    token = _token(cfg)
+    if not token:
+        return
+    try:
+        bot = Bot(token)
+        me = bot.call("getMe")
+        chats = find_chats(cfg, bot)
+        known = _load(CHATS, {})
+        print(f"Telegram-бот @{me.get('username', '?')}. Группы, которые видит бот: {known or 'НИ ОДНОЙ'}", flush=True)
+        done = set(_load(HELLO, []))
+        for prof, cid in chats.items():
+            if f"{prof}|{cid}" in done:
+                continue
+            try:
+                bot.call("sendMessage", {"chat_id": cid, "text": f"✅ Агент підключено ({NAMES.get(prof, prof)}). "
+                                         "Сюди надходитимуть дзвінки з групами VIP ПОТЕНЦІАЛ і ГОТОВИЙ РОЗБИРАТИСЬ."})
+                done.add(f"{prof}|{cid}")
+                _save(HELLO, sorted(done))
+                print(f"Группа {NAMES.get(prof, prof)} найдена, приветствие отправлено", flush=True)
+            except Exception as e:
+                print(f"Группа {NAMES.get(prof, prof)}: не удалось написать: {e}", flush=True)
+        for prof in ("partners", "mazur", "kozak"):
+            if prof not in chats:
+                print(f"Группа для {NAMES[prof]} НЕ найдена — напишите в этой группе /start", flush=True)
+    except Exception as e:
+        print("Проверка Telegram не прошла:", e, flush=True)

@@ -233,6 +233,11 @@ def main():
         log.info("Режим постоянной работы: проверка каждые %d мин. Остановить — Ctrl+C.", args.loop)
         while True:
             try:
+                from telegram_out import hello
+                hello(cfg)  # підхоплює нові групи, якщо бота додали пізніше
+            except Exception as e:
+                log.warning("Telegram: %s", e)
+            try:
                 run_once(cfg)
             except Exception as e:
                 log.exception("Сбой запуска: %s", e)
