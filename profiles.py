@@ -15,6 +15,7 @@ DEFAULT_PROFILES = [
     {"key": "kozak", "employee": "Козак", "sheet": "Козак",
      "prompt": "prompt_script.md", "insurance_cols": True},
     {"key": "grubelyas", "employee": "Грубеляс", "sheet": "Грубеляс",
+     "prompt": "prompt.md", "insurance_cols": True},    {"key": "kryuchkov", "employee": "Крючков", "sheet": "Крючков",
      "prompt": "prompt.md", "insurance_cols": True},
 ]
 

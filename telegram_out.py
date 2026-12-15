@@ -31,6 +31,7 @@ MATCH = {
     "kozak": ["козак", "kozak"],
     "clients": ["деркач", "derkach"],
     "grubelyas": ["грубеляс", "grubelyas", "grubelias"],
+    "kryuchkov": ["крючков", "kryuchkov", "kriuchkov"],
 }
 
 
@@ -169,7 +170,7 @@ def push(cfg, items):
     return ok
 
 
-NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс"}
+NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс", "kryuchkov": "Крючков"}
 HELLO = Path("data/telegram_hello.json")
 
 

@@ -1,6 +1,6 @@
 """Зустрічі з таблиці -> Google Календар.
 
-Кожні 30 хвилин агент переглядає всі листи таблиці (Потенційні партнери, Мазур, Козак, Грубеляс, Клієнти_Деркач)
+Кожні 30 хвилин агент переглядає листи Катуніна (Потенційні партнери), Грубеляса і Крючкова
 і для кожного рядка, де є «Дата зустрічі» (сьогодні або пізніше), створює подію в календарі. Один раз на дзвінок.
 
 Налаштування:
@@ -20,10 +20,18 @@ log = logging.getLogger("calendar")
 SENT = Path("data/calendar_sent.json")
 TZ = "Europe/Kyiv"
 API = "https://www.googleapis.com/calendar/v3/calendars/{cal}/events"
-NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс"}
+NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач",
+         "grubelyas": "Грубеляс", "kryuchkov": "Крючков"}
+# у спільний календар — лише ці менеджери, кожен своїм кольором (colorId подій Google Calendar)
+CAL_PROFILES = {"partners", "grubelyas", "kryuchkov"}
+COLORS = {"partners": "9", "grubelyas": "10", "kryuchkov": "11"}  # синій, зелений, червоний
 
 
 def _cal_for(cfg, key):
+    only = os.environ.get("CALENDAR_PROFILES", "").strip()
+    allowed = {x.strip() for x in only.split(",") if x.strip()} if only else CAL_PROFILES
+    if key not in allowed:
+        return ""
     return (os.environ.get(f"CALENDAR_{key.upper()}", "").strip()
             or os.environ.get("GOOGLE_CALENDAR_ID", "").strip()
             or (cfg.get("google") or {}).get("calendar_id", ""))
@@ -95,6 +103,8 @@ def sync(cfg):
                 f"Дзвінок: {r.get('Дата і час дзвінка', '')}",
             ] if x and not x.endswith(": "))
             body = {"summary": f"Зустріч: {name} ({NAMES.get(p['key'], p['key'])})", "description": desc}
+            if COLORS.get(p["key"]):
+                body["colorId"] = COLORS[p["key"]]
             if has_time:
                 body["start"] = {"dateTime": start.strftime("%Y-%m-%dT%H:%M:00"), "timeZone": TZ}
                 body["end"] = {"dateTime": (start + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"), "timeZone": TZ}
