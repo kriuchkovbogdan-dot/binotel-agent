@@ -1,0 +1,137 @@
+"""Відправка розібраних дзвінків у Telegram-канали менеджерів.
+
+Для кожного дзвінка в канал менеджера йде:
+  1) запис розмови (аудіо) з підписом: «12. Ім'я / телефон / посилання на картку»
+  2) повідомлення: той самий заголовок + примітка (як у картці клієнта)
+
+Налаштування:
+  TELEGRAM_BOT_TOKEN — токен бота від @BotFather (змінна Railway або telegram.bot_token у config.yaml)
+  Канали знаходяться самі: додайте бота адміністратором у канали, в назві яких є прізвище
+  менеджера (Мазур, Козак, Катунін). Або вкажіть id вручну: TG_CHAT_MAZUR, TG_CHAT_KOZAK, TG_CHAT_PARTNERS.
+"""
+import json
+import logging
+import os
+import time
+from datetime import datetime
+from pathlib import Path
+
+import httpx
+
+log = logging.getLogger("telegram")
+CARD = "https://my.binotel.ua/f/smartcrm/#/clients/{id}"
+SENT = Path("data/telegram_sent.json")
+COUNTER = Path("data/telegram_counter.json")
+CHATS = Path("data/telegram_chats.json")
+
+# профіль -> слова, за якими шукаємо канал у назві
+MATCH = {
+    "partners": ["катунін", "катунин", "katunin"],
+    "mazur": ["мазур", "mazur"],
+    "kozak": ["козак", "kozak"],
+    "clients": ["деркач", "derkach"],
+}
+
+
+def _load(p, default):
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _save(p, data):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def _token(cfg):
+    return os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or (cfg.get("telegram") or {}).get("bot_token", "")
+
+
+class Bot:
+    def __init__(self, token):
+        self.url = f"https://api.telegram.org/bot{token}/"
+        self.http = httpx.Client(timeout=120)
+
+    def call(self, method, data=None, files=None):
+        for attempt in range(4):
+            r = self.http.post(self.url + method, data=data, files=files)
+            j = r.json()
+            if j.get("ok"):
+                return j["result"]
+            wait = (j.get("parameters") or {}).get("retry_after")
+            if wait and attempt < 3:  # Telegram просить почекати
+                time.sleep(int(wait) + 1)
+                continue
+            raise RuntimeError(f"Telegram {method}: {j.get('description')}")
+
+
+def find_chats(cfg, bot):
+    """Профіль -> chat_id. Беремо з налаштувань, інакше шукаємо канали, куди додали бота."""
+    known = _load(CHATS, {})
+    try:
+        for u in bot.call("getUpdates", {"allowed_updates": json.dumps(["my_chat_member", "channel_post"])}):
+            chat = (u.get("my_chat_member") or {}).get("chat") or (u.get("channel_post") or {}).get("chat")
+            if chat and chat.get("type") in ("channel", "supergroup", "group"):
+                known[str(chat["id"])] = chat.get("title", "")
+        _save(CHATS, known)
+    except Exception as e:
+        log.warning("Не вдалося прочитати канали бота: %s", e)
+    result = {}
+    tg = cfg.get("telegram") or {}
+    for prof, words in MATCH.items():
+        manual = os.environ.get(f"TG_CHAT_{prof.upper()}", "").strip() or str((tg.get("chats") or {}).get(prof, "") or "")
+        if manual:
+            result[prof] = manual
+            continue
+        for cid, title in known.items():
+            if any(w in title.lower() for w in words):
+                result[prof] = cid
+    return result
+
+
+def push(cfg, items):
+    """items: [dict(call_id, profile, name, phone, client_id, note, file, ts)]"""
+    token = _token(cfg)
+    if not token or not items:
+        return 0
+    bot = Bot(token)
+    chats = find_chats(cfg, bot)
+    sent = set(_load(SENT, []))
+    counter = _load(COUNTER, {})
+    ok = 0
+    for it in sorted(items, key=lambda x: x["ts"]):
+        if it["call_id"] in sent:
+            continue
+        chat = chats.get(it["profile"])
+        if not chat:
+            continue
+        day = it["ts"].strftime("%d.%m.%Y") if it["ts"] != datetime.min else ""
+        key = f"{chat}|{day}"
+        n = counter.get(key, 0) + 1
+        head = [f"{n}. {it['name'] or 'Без імені'}", it["phone"] or ""]
+        if it.get("client_id"):
+            head.append(CARD.format(id=it["client_id"]))
+        head = "\n".join(x for x in head if x)
+        try:
+            f = it.get("file")
+            if f and Path(f).exists():
+                with open(f, "rb") as fh:
+                    bot.call("sendAudio", {"chat_id": chat, "caption": head[:1024]},
+                             files={"audio": (Path(f).name, fh)})
+            text = (head + "\n\n" + (it["note"] or "")).strip()
+            bot.call("sendMessage", {"chat_id": chat, "text": text[:4096], "disable_web_page_preview": "true"})
+            counter[key] = n
+            sent.add(it["call_id"])
+            _save(COUNTER, counter)
+            _save(SENT, sorted(sent))
+            ok += 1
+            log.info("Telegram: %s -> %s", head.splitlines()[0], it["profile"])
+        except Exception as e:
+            log.warning("Telegram не відправлено (%s): %s", head.splitlines()[0], e)
+    missing = {it["profile"] for it in items} - set(chats)
+    if missing:
+        log.info("Немає Telegram-каналу для: %s (додайте бота адміністратором у канал з прізвищем менеджера)",
+                 ", ".join(sorted(missing)))
+    return ok

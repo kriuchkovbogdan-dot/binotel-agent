@@ -84,6 +84,7 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
     stats = {}
     notes = []
     fields = []
+    tg = []
     for call in calls:
         try:
             transcript, result = analyze_call(call, cfg)
@@ -96,6 +97,16 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
                 ins = by_key(cfg, call.get("profile", "partners")).get("insurance_cols", True)
                 notes.append((str(call["id"]), call["client_id"], note_text(result, ins),
                               f"{call.get('datetime')} {call.get('name') or call.get('phone')}"))
+            if result["category"] != NO_TALK:
+                ins = by_key(cfg, call.get("profile", "partners")).get("insurance_cols", True)
+                try:
+                    tts = datetime.strptime(call.get("datetime") or "", "%d.%m.%Y %H:%M")
+                except ValueError:
+                    tts = datetime.min
+                tg.append({"call_id": str(call["id"]), "profile": call.get("profile", "partners"),
+                           "name": call.get("name") or "", "phone": call.get("phone_number") or call.get("phone") or "",
+                           "client_id": call.get("client_id"), "note": note_text(result, ins),
+                           "file": call.get("file"), "ts": tts})
             if call.get("client_id") and int(call.get("duration_sec") or 0) > 15:
                 from crm_fields import potential_for
                 vals = {"Дзвінок": "Так"}
@@ -120,6 +131,9 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
     if notes and cfg.get("crm_notes", True):
         from crm_note import push_notes
         log.info("Приміток у картки клієнтів додано: %d", push_notes(cfg, notes))
+    if tg:
+        from telegram_out import push as tg_push
+        log.info("Telegram: відправлено %d", tg_push(cfg, tg))
     if fields and cfg.get("crm_fields", True):
         from crm_fields import push_fields
         log.info("Поля «Дзвінок»/«Потенціал» оброблено в картках: %d", push_fields(cfg, fields))
