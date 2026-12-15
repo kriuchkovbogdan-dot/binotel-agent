@@ -84,7 +84,7 @@ except Exception as e:
 
 # 3б) разово дослать в Telegram звонки за прошлые дни: BACKFILL_DATES=14.12.2026,13.12.2026
 os.chdir(APP)
-done_f = DATA / "backfill_done.json"
+done_f = DATA / "backfill_done_tg.json"  # новое имя: дослать дни ещё раз, теперь группы найдены
 done = set(json.loads(done_f.read_text())) if done_f.exists() else set()
 for d in [x.strip() for x in os.environ.get("BACKFILL_DATES", "").split(",") if x.strip()]:
     if d in done:
