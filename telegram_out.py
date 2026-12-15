@@ -30,6 +30,7 @@ MATCH = {
     "mazur": ["мазур", "mazur"],
     "kozak": ["козак", "kozak"],
     "clients": ["деркач", "derkach"],
+    "grubelyas": ["грубеляс", "grubelyas", "grubelias"],
 }
 
 
@@ -168,7 +169,7 @@ def push(cfg, items):
     return ok
 
 
-NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач"}
+NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс"}
 HELLO = Path("data/telegram_hello.json")
 
 
@@ -195,7 +196,7 @@ def hello(cfg):
                 print(f"Группа {NAMES.get(prof, prof)} найдена, приветствие отправлено", flush=True)
             except Exception as e:
                 print(f"Группа {NAMES.get(prof, prof)}: не удалось написать: {e}", flush=True)
-        for prof in ("partners", "mazur", "kozak"):
+        for prof in ("partners", "mazur", "kozak", "grubelyas"):
             if prof not in chats:
                 print(f"Группа для {NAMES[prof]} НЕ найдена — напишите в этой группе /start", flush=True)
     except Exception as e:
