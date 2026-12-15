@@ -32,6 +32,7 @@ logging.basicConfig(
 )
 log = logging.getLogger("main")
 STATE = Path("data/state.json")
+TG_GROUPS = {"VIP ПОТЕНЦІАЛ", "ГОТОВИЙ РОЗБИРАТИСЬ"}
 AUDIO = {".mp3", ".wav", ".ogg", ".m4a", ".webm", ".flac"}
 
 
@@ -97,7 +98,7 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
                 ins = by_key(cfg, call.get("profile", "partners")).get("insurance_cols", True)
                 notes.append((str(call["id"]), call["client_id"], note_text(result, ins),
                               f"{call.get('datetime')} {call.get('name') or call.get('phone')}"))
-            if result["category"] != NO_TALK:
+            if result["category"] in TG_GROUPS:  # у Telegram — лише гарячі контакти
                 ins = by_key(cfg, call.get("profile", "partners")).get("insurance_cols", True)
                 try:
                     tts = datetime.strptime(call.get("datetime") or "", "%d.%m.%Y %H:%M")
