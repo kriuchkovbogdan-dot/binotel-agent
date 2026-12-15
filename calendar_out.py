@@ -1,7 +1,7 @@
 """Зустрічі з таблиці -> Google Календар.
 
 Кожні 30 хвилин агент переглядає листи Катуніна (Потенційні партнери), Грубеляса і Крючкова
-і для кожного рядка, де є «Дата зустрічі» (і минулі, і майбутні), створює подію в календарі. Один раз на дзвінок.
+і для кожного дзвінка за останні 3 дні (CALENDAR_CALL_DAYS), де призначили зустріч, створює подію в календарі. Один раз на дзвінок.
 
 Налаштування:
   GOOGLE_CALENDAR_ID — id календаря (Налаштування календаря -> «Інтегрувати календар» -> Ідентифікатор календаря).
@@ -76,6 +76,7 @@ def sync(cfg):
     except Exception:
         sent = {}
     today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    since = today - timedelta(days=int(os.environ.get("CALENDAR_CALL_DAYS", "3")) - 1)  # 3 = сьогодні і 2 дні до
     made = 0
     for p in profiles:
         try:
@@ -87,7 +88,10 @@ def sync(cfg):
         for r in rows:
             start, has_time = _parse(r.get("Дата зустрічі"), r.get("Час зустрічі"))
             if not start:
-                continue  # прошлые встречи тоже переносим — для истории
+                continue
+            call_dt, _ = _parse(str(r.get("Дата і час дзвінка") or "")[:10], "")
+            if not call_dt or call_dt < since:
+                continue  # беремо лише зустрічі, призначені в дзвінках за останні N днів
             name = str(r.get("Ім'я") or "").strip() or "Без імені"
             phone = str(r.get("Телефон") or "").strip()
             key = str(r.get("ID дзвінка") or "") or f"{phone}|{start}"
