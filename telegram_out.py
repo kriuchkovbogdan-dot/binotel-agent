@@ -49,6 +49,12 @@ def _token(cfg):
     return os.environ.get("TELEGRAM_BOT_TOKEN", "").strip() or (cfg.get("telegram") or {}).get("bot_token", "")
 
 
+class Migrated(Exception):
+    def __init__(self, new_id):
+        super().__init__(f"група стала супергрупою: {new_id}")
+        self.new_id = str(new_id)
+
+
 class Bot:
     def __init__(self, token):
         self.url = f"https://api.telegram.org/bot{token}/"
@@ -60,7 +66,10 @@ class Bot:
             j = r.json()
             if j.get("ok"):
                 return j["result"]
-            wait = (j.get("parameters") or {}).get("retry_after")
+            params = j.get("parameters") or {}
+            if params.get("migrate_to_chat_id"):  # звичайна група стала супергрупою — новий id
+                raise Migrated(params["migrate_to_chat_id"])
+            wait = params.get("retry_after")
             if wait and attempt < 3:  # Telegram просить почекати
                 time.sleep(int(wait) + 1)
                 continue
@@ -73,7 +82,7 @@ def find_chats(cfg, bot):
     try:
         for u in bot.call("getUpdates", {"allowed_updates": json.dumps(["my_chat_member", "channel_post"])}):
             chat = (u.get("my_chat_member") or {}).get("chat") or (u.get("channel_post") or {}).get("chat")
-            if chat and chat.get("type") in ("channel", "supergroup", "group"):
+            if chat and chat.get("type") in ("channel", "supergroup", "group") and known.get(str(chat["id"])) != "__migrated__":
                 known[str(chat["id"])] = chat.get("title", "")
         _save(CHATS, known)
     except Exception as e:
@@ -86,9 +95,18 @@ def find_chats(cfg, bot):
             result[prof] = manual
             continue
         for cid, title in known.items():
-            if any(w in title.lower() for w in words):
+            if title != "__migrated__" and any(w in title.lower() for w in words):
                 result[prof] = cid
     return result
+
+
+def _send(bot, chat, head, it):
+    f = it.get("file")
+    if f and Path(f).exists():
+        with open(f, "rb") as fh:
+            bot.call("sendAudio", {"chat_id": chat, "caption": head[:1024]}, files={"audio": (Path(f).name, fh)})
+    text = (head + "\n\n" + (it["note"] or "")).strip()
+    bot.call("sendMessage", {"chat_id": chat, "text": text[:4096], "disable_web_page_preview": "true"})
 
 
 def push(cfg, items):
@@ -115,21 +133,28 @@ def push(cfg, items):
             head.append(CARD.format(id=it["client_id"]))
         head = "\n".join(x for x in head if x)
         try:
-            f = it.get("file")
-            if f and Path(f).exists():
-                with open(f, "rb") as fh:
-                    bot.call("sendAudio", {"chat_id": chat, "caption": head[:1024]},
-                             files={"audio": (Path(f).name, fh)})
-            text = (head + "\n\n" + (it["note"] or "")).strip()
-            bot.call("sendMessage", {"chat_id": chat, "text": text[:4096], "disable_web_page_preview": "true"})
-            counter[key] = n
-            sent.add(it["call_id"])
-            _save(COUNTER, counter)
-            _save(SENT, sorted(sent))
-            ok += 1
-            log.info("Telegram: %s -> %s", head.splitlines()[0], it["profile"])
+            _send(bot, chat, head, it)
+        except Migrated as m:
+            known = _load(CHATS, {})
+            known[m.new_id] = known.get(str(chat), "") or it["profile"]
+            known[str(chat)] = "__migrated__"
+            _save(CHATS, known)
+            chats = {p: (m.new_id if c == chat else c) for p, c in chats.items()}
+            chat = m.new_id
+            try:
+                _send(bot, chat, head, it)
+            except Exception as e:
+                log.warning("Telegram не відправлено (%s): %s", head.splitlines()[0], e)
+                continue
         except Exception as e:
             log.warning("Telegram не відправлено (%s): %s", head.splitlines()[0], e)
+            continue
+        counter[key] = n
+        sent.add(it["call_id"])
+        _save(COUNTER, counter)
+        _save(SENT, sorted(sent))
+        ok += 1
+        log.info("Telegram: %s -> %s", head.splitlines()[0], it["profile"])
     missing = {it["profile"] for it in items} - set(chats)
     if missing:
         log.info("Немає Telegram-каналу для: %s (додайте бота адміністратором у канал з прізвищем менеджера)",
