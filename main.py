@@ -241,6 +241,13 @@ def main():
                 run_once(cfg)
             except Exception as e:
                 log.exception("Сбой запуска: %s", e)
+            try:
+                from calendar_out import sync as cal_sync
+                n = cal_sync(cfg)
+                if n:
+                    log.info("Календар: нових зустрічей %d", n)
+            except Exception as e:
+                log.warning("Календар: %s", e)
             time.sleep(args.loop * 60)
     run_once(cfg)
 
