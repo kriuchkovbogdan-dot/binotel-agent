@@ -1,0 +1,81 @@
+"""Старт агента на Railway.
+Берёт настройки из переменных Railway, сохраняет всё постоянное на диск /data и запускает агента."""
+import base64
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+DATA = Path(os.environ.get("DATA_DIR", "/data"))
+APP = Path(__file__).resolve().parent
+
+
+def need(name):
+    v = os.environ.get(name, "").strip()
+    if not v:
+        sys.exit(f"Не задана переменная {name} в Railway (Variables).")
+    return v
+
+
+def b64(name):
+    return base64.b64decode(need(name)).decode("utf-8")
+
+
+# 1) постоянные папки на диске Railway (Volume, смонтированный в /data)
+DATA.mkdir(parents=True, exist_ok=True)
+for name in ("data", "browser_profile", "logs"):
+    target = DATA / name
+    target.mkdir(exist_ok=True)
+    link = APP / name
+    if not link.is_symlink() and not link.exists():
+        link.symlink_to(target, target_is_directory=True)
+
+# 2) настройки и ключ Google
+import yaml
+cfg = yaml.safe_load(b64("CONFIG_YAML_B64"))
+cfg.setdefault("binotel", {})["headless"] = True
+cfg.setdefault("google", {})["service_account_json"] = "service_account.json"
+(APP / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+(APP / "service_account.json").write_text(b64("GOOGLE_SA_B64"), encoding="utf-8")
+
+# 2б) список уже разобранных звонков (только при первом запуске)
+seed = os.environ.get("DATA_SEED_B64", "").strip()
+if seed and not (DATA / "data" / "state.json").exists():
+    import gzip
+    d = json.loads(gzip.decompress(base64.b64decode(seed)))
+    (DATA / "data" / "state.json").write_text(json.dumps({"seen": d.get("seen", [])}), encoding="utf-8")
+    (DATA / "data" / "noted.json").write_text(json.dumps(d.get("noted", [])), encoding="utf-8")
+    print("Список разобранных звонков перенесён:", len(d.get("seen", [])))
+
+# 3) вход в Binotel: куки из BINOTEL_SESSION_B64 (переносятся с вашего ПК кнопкой 21_export_railway)
+raw = need("BINOTEL_SESSION_B64")
+mark = DATA / "session.sha"
+sha = hashlib.sha256(raw.encode()).hexdigest()
+if not mark.exists() or mark.read_text() != sha:
+    state = json.loads(base64.b64decode(raw).decode("utf-8"))
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(str(APP / "browser_profile"), headless=True, locale="uk-UA")
+        ctx.clear_cookies()
+        ctx.add_cookies(state.get("cookies", []))
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        for o in state.get("origins", []):
+            if not o.get("localStorage"):
+                continue
+            try:
+                page.goto(o["origin"], wait_until="domcontentloaded", timeout=60000)
+                page.evaluate("items => { for (const i of items) localStorage.setItem(i.name, i.value) }", o["localStorage"])
+            except Exception as e:
+                print("localStorage не перенесено для", o.get("origin"), e)
+        ctx.close()
+    mark.write_text(sha)
+    print("Вход в Binotel перенесён на сервер.")
+
+# 4) запуск агента. По умолчанию — постоянная работа, проверка каждые LOOP_MIN минут.
+args = os.environ.get("AGENT_ARGS", "").strip() or f"--loop {int(os.environ.get('LOOP_MIN', '30'))}"
+print("Запуск: python main.py", args, flush=True)
+os.chdir(APP)
+sys.exit(subprocess.call([sys.executable, "main.py", *shlex.split(args)]))

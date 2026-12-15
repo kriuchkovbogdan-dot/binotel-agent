@@ -1,0 +1,10 @@
+config.yaml
+service_account.json
+browser_profile/
+data/
+logs/
+recordings/
+debug*/
+__pycache__/
+*.bat
+railway_variables.txt

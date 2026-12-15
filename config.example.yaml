@@ -1,0 +1,31 @@
+# Скопируйте этот файл в config.yaml и заполните.
+
+binotel:
+  enabled: true
+  start_url: "https://my.binotel.ua/"
+  lookback_days: 1         # за сколько дней назад смотреть звонки (1 = вчера и сегодня)
+  headless: false          # true — браузер работает невидимо
+  call_types:              # какие вкладки журнала анализировать
+    - {type: "internal", page: "internal", label: "вхідний"}
+    - {type: "external", page: "external", label: "вихідний"}
+
+min_duration_sec: 15       # звонки короче — сразу SKIP, без расшифровки
+min_transcript_chars: 40
+write_short_calls: false   # записывать ли короткие звонки в таблицу
+
+transcription:
+  engine: "openai"         # openai — через API OpenAI; local — на вашем компьютере, бесплатно
+  model: "gpt-transcribe"  # whisper-1 отключают 26.02.2027
+  language: ""             # пусто = автоопределение (для смеси укр/рус); или "uk" / "ru"
+  openai_api_key: ""       # ВСТАВЬТЕ КЛЮЧ OPENAI
+  local_model: "small"     # small — быстро; medium — точнее, но в 2-3 раза медленнее
+  local_device: "cpu"      # "cuda" — если есть видеокарта NVIDIA
+
+anthropic:
+  model: "claude-haiku-5-5"    # точнее, но дороже: claude-sonnet-5-5
+  api_key: ""                  # ВСТАВЬТЕ КЛЮЧ CLAUDE
+
+google:
+  service_account_json: "service_account.json"
+  spreadsheet_id: "ЗАПОЛНИТЬ"  # из адреса таблицы: docs.google.com/spreadsheets/d/<ВОТ ЭТО>/edit
+  worksheet: "Звонки"
