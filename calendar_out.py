@@ -57,11 +57,12 @@ def _parse(date_s, time_s):
     return d, False
 
 
-def sync(cfg):
+def _sync(cfg, status):
     from profiles import get_profiles
     profiles = [p for p in get_profiles(cfg) if _cal_for(cfg, p["key"])]
     if not profiles:
         log.info("Календар: GOOGLE_CALENDAR_ID не задано — пропускаю")
+        status.append("Календар: GOOGLE_CALENDAR_ID не задано в Railway")
         return 0
     import gspread
     from google.oauth2.service_account import Credentials
@@ -84,6 +85,7 @@ def sync(cfg):
             rows = sh.worksheet(p["sheet"]).get_all_records()
         except Exception as e:
             log.info("Календар: лист «%s» не прочитано: %s", p["sheet"], e)
+            status.append(f"Лист «{p['sheet']}» не прочитано: {e}")
             continue
         cal = _cal_for(cfg, p["key"])
         found = 0
@@ -120,6 +122,8 @@ def sync(cfg):
                 body["end"] = {"date": (start + timedelta(days=1)).strftime("%Y-%m-%d")}
             r2 = http.post(API.format(cal=quote(cal, safe="")), json=body)
             if r2.status_code >= 300:
+                status.append(f"Подію «{body['summary']}» не створено: {r2.status_code} {r2.text[:300]}")
+                status.append(f"Email агента: {creds.service_account_email}; календар: {cal}")
                 log.warning("Календар: подію «%s» не створено: %s %s", body["summary"], r2.status_code, r2.text[:200])
                 if "has not been used" in r2.text or "is disabled" in r2.text or "SERVICE_DISABLED" in r2.text:
                     log.warning("Календар: у Google Cloud не ввімкнено Google Calendar API для проєкту сервісного акаунта")
@@ -133,6 +137,31 @@ def sync(cfg):
             SENT.parent.mkdir(parents=True, exist_ok=True)
             SENT.write_text(json.dumps(sent, ensure_ascii=False), encoding="utf-8")
             made += 1
+            status.append(f"Створено: {body['summary']} {start:%d.%m.%Y %H:%M}")
             log.info("Календар: %s, %s", body["summary"], start.strftime("%d.%m.%Y %H:%M" if has_time else "%d.%m.%Y"))
         log.info("Календар: лист «%s» — зустрічей з дзвінків за останні дні: %d", p["sheet"], found)
+        status.append(f"Лист «{p['sheet']}»: зустрічей з дзвінків за останні дні — {found}")
     return made
+
+
+def sync(cfg):
+    status = []
+    try:
+        return _sync(cfg, status)
+    except Exception as e:
+        status.append(f"Помилка: {e}")
+        raise
+    finally:
+        try:  # короткий звіт у таблицю, лист «Статус агента»
+            import gspread
+            g = cfg["google"]
+            sh = gspread.service_account(filename=g["service_account_json"]).open_by_key(g["spreadsheet_id"])
+            try:
+                ws = sh.worksheet("Статус агента")
+            except Exception:
+                ws = sh.add_worksheet(title="Статус агента", rows=100, cols=2)
+            ws.clear()
+            rows = [[datetime.now().strftime("%d.%m.%Y %H:%M"), "Календар"]] + [["", s[:1000]] for s in status]
+            ws.update(range_name="A1", values=rows)
+        except Exception as e:
+            log.warning("Статус не записано: %s", e)
