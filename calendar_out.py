@@ -61,6 +61,7 @@ def sync(cfg):
     from profiles import get_profiles
     profiles = [p for p in get_profiles(cfg) if _cal_for(cfg, p["key"])]
     if not profiles:
+        log.info("Календар: GOOGLE_CALENDAR_ID не задано — пропускаю")
         return 0
     import gspread
     from google.oauth2.service_account import Credentials
@@ -85,6 +86,7 @@ def sync(cfg):
             log.info("Календар: лист «%s» не прочитано: %s", p["sheet"], e)
             continue
         cal = _cal_for(cfg, p["key"])
+        found = 0
         for r in rows:
             start, has_time = _parse(r.get("Дата зустрічі"), r.get("Час зустрічі"))
             if not start:
@@ -94,6 +96,7 @@ def sync(cfg):
                 continue  # беремо лише зустрічі, призначені в дзвінках за останні N днів
             name = str(r.get("Ім'я") or "").strip() or "Без імені"
             phone = str(r.get("Телефон") or "").strip()
+            found += 1
             key = str(r.get("ID дзвінка") or "") or f"{phone}|{start}"
             same = f"{p['key']}|{phone}|{start:%Y-%m-%d %H:%M}"  # та сама зустріч з іншого дзвінка
             if key in sent or same in sent.values():
@@ -118,8 +121,12 @@ def sync(cfg):
             r2 = http.post(API.format(cal=quote(cal, safe="")), json=body)
             if r2.status_code >= 300:
                 log.warning("Календар: подію «%s» не створено: %s %s", body["summary"], r2.status_code, r2.text[:200])
+                if "has not been used" in r2.text or "is disabled" in r2.text or "SERVICE_DISABLED" in r2.text:
+                    log.warning("Календар: у Google Cloud не ввімкнено Google Calendar API для проєкту сервісного акаунта")
+                    return made
                 if r2.status_code in (403, 404):
-                    log.warning("Календар: відкрийте календар для email сервісного акаунта з правом «Вносити зміни в події»")
+                    log.warning("Календар: немає доступу — відкрийте календар для %s з правом «Вносити зміни в події» "
+                                "і перевірте GOOGLE_CALENDAR_ID", creds.service_account_email)
                     return made
                 continue
             sent[key] = same
@@ -127,4 +134,5 @@ def sync(cfg):
             SENT.write_text(json.dumps(sent, ensure_ascii=False), encoding="utf-8")
             made += 1
             log.info("Календар: %s, %s", body["summary"], start.strftime("%d.%m.%Y %H:%M" if has_time else "%d.%m.%Y"))
+        log.info("Календар: лист «%s» — зустрічей з дзвінків за останні дні: %d", p["sheet"], found)
     return made
