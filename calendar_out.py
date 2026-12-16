@@ -122,8 +122,7 @@ def _sync(cfg, status):
                 body["end"] = {"date": (start + timedelta(days=1)).strftime("%Y-%m-%d")}
             r2 = http.post(API.format(cal=quote(cal, safe="")), json=body)
             if r2.status_code >= 300:
-                status.append(f"Подію «{body['summary']}» не створено: {r2.status_code} {r2.text[:300]}")
-                status.append(f"Email агента: {creds.service_account_email}; календар: {cal}")
+                status.insert(0, f"ПОМИЛКА {r2.status_code}. Email агента: {creds.service_account_email} ; ID календаря в Railway: {cal}")
                 log.warning("Календар: подію «%s» не створено: %s %s", body["summary"], r2.status_code, r2.text[:200])
                 if "has not been used" in r2.text or "is disabled" in r2.text or "SERVICE_DISABLED" in r2.text:
                     log.warning("Календар: у Google Cloud не ввімкнено Google Calendar API для проєкту сервісного акаунта")
