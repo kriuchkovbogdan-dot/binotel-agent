@@ -161,7 +161,7 @@ def sync(cfg):
             except Exception:
                 ws = sh.add_worksheet(title="Статус агента", rows=100, cols=2)
             ws.clear()
-            rows = [[datetime.now().strftime("%d.%m.%Y %H:%M"), "Календар"]] + [["", s[:1000]] for s in status]
+            rows = [[datetime.now().strftime("%d.%m.%Y %H:%M"), " || ".join(status)[:45000] or "Календар: OK"]]
             ws.update(range_name="A1", values=rows)
         except Exception as e:
             log.warning("Статус не записано: %s", e)
