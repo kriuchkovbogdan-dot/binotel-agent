@@ -87,10 +87,7 @@ NOTED = Path("data/noted.json")
 def load_noted():
     if NOTED.exists():
         return set(json.loads(NOTED.read_text(encoding="utf-8")))
-    noted = set()
-    if Path("logs/test_note_after.png").exists():
-        noted.add("6991104291")  # тестова примітка Шерегію вже додана вручну
-    return noted
+    return set()
 
 
 def save_noted(noted):
