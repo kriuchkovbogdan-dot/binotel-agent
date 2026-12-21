@@ -62,7 +62,7 @@ def inbox_calls():
     return calls
 
 
-def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_seen=False, client=None):
+def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_seen=False, client=None, send_tg=True):
     from analyzer import analyze_call, NO_TALK
     seen = load_seen()
     calls = []
@@ -72,7 +72,8 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
     calls += inbox_calls()
     if not calls:
         log.info("Новых звонков нет.")
-        return
+        return []
+    done = []
 
     from sheets import Sheet
     from profiles import by_key
@@ -120,6 +121,7 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
                     ts = datetime.min
                 fields.append((call["client_id"], vals, f"{call.get('datetime')} {call.get('name') or call.get('phone')}", ts))
             stats[result["category"]] = stats.get(result["category"], 0) + 1
+            done.append((call, result))
             seen.add(call["id"])
             save_seen(seen)
             if call.get("inbox"):
@@ -132,12 +134,45 @@ def run_once(cfg, day=None, only=None, limit=None, days=None, period=None, skip_
     if notes and cfg.get("crm_notes", True):
         from crm_note import push_notes
         log.info("Приміток у картки клієнтів додано: %d", push_notes(cfg, notes))
-    if tg:
+    if tg and send_tg:
         from telegram_out import push as tg_push
         log.info("Telegram: відправлено %d", tg_push(cfg, tg))
     if fields and cfg.get("crm_fields", True):
         from crm_fields import push_fields
         log.info("Поля «Дзвінок»/«Потенціал» оброблено в картках: %d", push_fields(cfg, fields))
+    return done
+
+
+def scan_commands(cfg):
+    """Команда в Telegram-групі: /scan 0671234567 — розібрати дзвінки цього клієнта за 30 днів."""
+    from telegram_out import take_commands, reply, send_result
+    from profiles import by_key
+    from analyzer import NO_TALK
+    for chat, msg, num in take_commands(cfg):
+        if not num:
+            reply(cfg, chat, "Напишіть номер: /scan 0671234567", msg)
+            continue
+        log.info("Telegram /scan …%s", num[-4:])
+        reply(cfg, chat, f"🔎 Перевіряю дзвінки з номером …{num[-7:]} за останні 30 днів. Це займе кілька хвилин.", msg)
+        found = []
+        today = datetime.now()
+        for i in range(30, -1, -1):
+            d = (today - timedelta(days=i)).strftime("%d.%m.%Y")
+            try:
+                found += run_once(cfg, day=d, client=num, skip_seen=False, send_tg=False) or []
+            except Exception as e:
+                log.exception("/scan %s: %s", d, e)
+        talks = [(c, r) for c, r in found if r["category"] != NO_TALK]
+        for call, result in talks:
+            ins = by_key(cfg, call.get("profile", "partners")).get("insurance_cols", True)
+            try:
+                send_result(cfg, chat, call, note_text(result, ins))
+            except Exception as e:
+                log.warning("/scan відповідь не надіслано: %s", e)
+        if talks:
+            reply(cfg, chat, f"✅ Готово: розібрано розмов — {len(talks)}. Таблиця, примітки й поля в картці оновлені.")
+        else:
+            reply(cfg, chat, "Розмов із цим номером за 30 днів не знайдено (або вони коротші за 15 секунд).")
 
 
 def notes_for_day(cfg, day):
@@ -249,7 +284,13 @@ def main():
                     log.info("Календар: нових зустрічей %d", n)
             except Exception as e:
                 log.warning("Календар: %s", e)
-            time.sleep(args.loop * 60)
+            end = time.time() + args.loop * 60
+            while time.time() < end:  # поки чекаємо — щохвилини перевіряємо команди /scan у Telegram
+                try:
+                    scan_commands(cfg)
+                except Exception as e:
+                    log.warning("Telegram /scan: %s", e)
+                time.sleep(60)
     run_once(cfg)
 
 

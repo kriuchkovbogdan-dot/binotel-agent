@@ -78,23 +78,46 @@ class Bot:
             raise RuntimeError(f"Telegram {method}: {j.get('description')}")
 
 
+OFFSET = Path("data/telegram_offset.json")
+COMMANDS = Path("data/telegram_commands.json")
+
+
+def poll(bot):
+    """Забирає нові оновлення бота: запам'ятовує групи і складає команди /scan у чергу."""
+    known = _load(CHATS, {})
+    queue = _load(COMMANDS, [])
+    offset = _load(OFFSET, {}).get("offset")
+    try:
+        data = {"allowed_updates": json.dumps(
+            ["message", "my_chat_member", "channel_post", "chat_member", "edited_message"]), "timeout": 0}
+        if offset:
+            data["offset"] = offset
+        ups = bot.call("getUpdates", data)
+    except Exception as e:
+        print("Telegram getUpdates ошибка:", e, flush=True)
+        return
+    for u in ups:
+        offset = u["update_id"] + 1
+        for k in ("my_chat_member", "chat_member", "message", "edited_message", "channel_post"):
+            chat = (u.get(k) or {}).get("chat")
+            if chat and chat.get("type") in ("channel", "supergroup", "group") \
+                    and known.get(str(chat["id"])) != "__migrated__":
+                known[str(chat["id"])] = chat.get("title", "")
+        msg = u.get("message") or u.get("channel_post") or {}
+        text = (msg.get("text") or "").strip()
+        if text.lower().startswith("/scan"):
+            queue.append({"chat": str(msg["chat"]["id"]), "msg": msg.get("message_id"), "text": text,
+                          "date": msg.get("date", 0)})
+    _save(CHATS, known)
+    _save(COMMANDS, queue)
+    if offset:
+        _save(OFFSET, {"offset": offset})
+
+
 def find_chats(cfg, bot):
     """Профіль -> chat_id. Беремо з налаштувань, інакше шукаємо канали, куди додали бота."""
+    poll(bot)
     known = _load(CHATS, {})
-    try:
-        ups = bot.call("getUpdates", {"allowed_updates": json.dumps(
-            ["message", "my_chat_member", "channel_post", "chat_member", "edited_message"])})
-        print(f"Telegram: оновлень від бота {len(ups)}", flush=True)
-        for u in ups:
-            for k in ("my_chat_member", "chat_member", "message", "edited_message", "channel_post"):
-                chat = (u.get(k) or {}).get("chat")
-                if chat and chat.get("type") in ("channel", "supergroup", "group") \
-                        and known.get(str(chat["id"])) != "__migrated__":
-                    known[str(chat["id"])] = chat.get("title", "")
-        _save(CHATS, known)
-    except Exception as e:
-        log.warning("Не вдалося прочитати канали бота: %s", e)
-        print("Telegram getUpdates ошибка:", e, flush=True)
     result = {}
     tg = cfg.get("telegram") or {}
     for prof, words in MATCH.items():
@@ -202,3 +225,41 @@ def hello(cfg):
                 print(f"Группа для {NAMES[prof]} НЕ найдена — напишите в этой группе /start", flush=True)
     except Exception as e:
         print("Проверка Telegram не прошла:", e, flush=True)
+
+
+def take_commands(cfg):
+    """Команди /scan з груп менеджерів (не старші за добу). Повертає [(chat_id, msg_id, номер)]."""
+    token = _token(cfg)
+    if not token:
+        return []
+    bot = Bot(token)
+    poll(bot)
+    allowed = {str(c) for c in find_chats(cfg, bot).values()}
+    queue = _load(COMMANDS, [])
+    _save(COMMANDS, [])
+    out = []
+    for c in queue:
+        if c["chat"] not in allowed or time.time() - c.get("date", 0) > 86400:
+            continue
+        digits = "".join(ch for ch in c["text"] if ch.isdigit())
+        out.append((c["chat"], c["msg"], digits[-9:] if len(digits) >= 9 else ""))
+    return out
+
+
+def reply(cfg, chat, text, reply_to=None):
+    bot = Bot(_token(cfg))
+    data = {"chat_id": chat, "text": text[:4096], "disable_web_page_preview": "true"}
+    if reply_to:
+        data["reply_to_message_id"] = reply_to
+        data["allow_sending_without_reply"] = "true"
+    bot.call("sendMessage", data)
+
+
+def send_result(cfg, chat, call, note):
+    """Результат розбору одного дзвінка в указаний чат: аудіо + текст (як у групах)."""
+    head = [call.get("datetime") or "", call.get("name") or "Без імені",
+            call.get("phone_number") or call.get("phone") or ""]
+    if call.get("client_id"):
+        head.append(CARD.format(id=call["client_id"]))
+    head = "\n".join(x for x in head if x)
+    _send(Bot(_token(cfg)), chat, head, {"file": call.get("file"), "note": note})
