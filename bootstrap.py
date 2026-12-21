@@ -94,6 +94,24 @@ for d in [x.strip() for x in os.environ.get("BACKFILL_DATES", "").split(",") if 
         done.add(d)
         done_f.write_text(json.dumps(sorted(done)))
 
+# 3в) разовые проверки клиентов: переменная Railway SCAN_CLIENTS — номера через запятую.
+#     Каждый номер проверяется один раз: его звонки за последние 30 дней разбираются заново.
+scan_done_f = DATA / "scan_done.json"
+scan_done = set(json.loads(scan_done_f.read_text())) if scan_done_f.exists() else set()
+for item in os.environ.get("SCAN_CLIENTS", "").split(","):
+    num = "".join(ch for ch in item if ch.isdigit())[-9:]
+    if len(num) < 9 or num in scan_done:
+        continue
+    from datetime import datetime, timedelta
+    today = datetime.now()
+    print("Разовая проверка клиента …" + num[-4:], flush=True)
+    rc = subprocess.call([sys.executable, "main.py", "--period",
+                          (today - timedelta(days=30)).strftime("%d.%m.%Y"), today.strftime("%d.%m.%Y"),
+                          "--client", num, "--force"])
+    if rc == 0:
+        scan_done.add(num)
+        scan_done_f.write_text(json.dumps(sorted(scan_done)))
+
 # 4) запуск агента. По умолчанию — постоянная работа, проверка каждые LOOP_MIN минут.
 args = os.environ.get("AGENT_ARGS", "").strip() or f"--loop {int(os.environ.get('LOOP_MIN', '30'))}"
 print("Запуск: python main.py", args, flush=True)

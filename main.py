@@ -182,6 +182,7 @@ def main():
     ap.add_argument("--loop", type=int, metavar="MIN")
     ap.add_argument("--date", metavar="ДД.ММ.ГГГГ", help="обработать звонки за конкретный день")
     ap.add_argument("--period", nargs=2, metavar=("С", "ПО"), help="звонки за период, например --period 24.02.2026 11.11.2026")
+    ap.add_argument("--force", action="store_true", help="разобрать заново даже уже разобранные звонки")
     ap.add_argument("--client", help="только звонки с этим клиентом (часть имени или телефона)")
     ap.add_argument("--only", metavar="PROFILE", help="partners, clients, mazur или kozak")
     ap.add_argument("--limit", type=int, help="не больше N звонков (для проверки)")
@@ -216,7 +217,7 @@ def main():
             d = a.strftime("%d.%m.%Y")
             log.info("===== День %s =====", d)
             try:
-                run_once(cfg, day=d, only=args.only, skip_seen=True)
+                run_once(cfg, day=d, only=args.only, skip_seen=not args.force, client=args.client)
             except Exception as e:
                 log.exception("День %s пропущен из-за ошибки: %s", d, e)
             a += timedelta(days=1)
