@@ -157,6 +157,10 @@ def scan_commands(cfg):
             else:
                 reply(cfg, chat, "Напишіть дату так: /report 22.12.2026", msg)
             continue
+        if text.lower().startswith("/status"):
+            import alerts
+            reply(cfg, chat, alerts.status(cfg), msg)
+            continue
         if not num:
             reply(cfg, chat, "Напишіть номер: /scan 0671234567", msg)
             continue
@@ -233,6 +237,8 @@ def main():
     ap.add_argument("--notes", metavar="ДД.ММ.ГГГГ", help="добавить примечания по уже разобранным звонкам дня")
     args = ap.parse_args()
     cfg = load_cfg()
+    import alerts
+    alerts.start(cfg, args.loop or 0)
 
     if args.login:
         from scraper import login
@@ -281,13 +287,16 @@ def main():
                 hello(cfg)  # підхоплює нові групи, якщо бота додали пізніше
             except Exception as e:
                 log.warning("Telegram: %s", e)
+            t0 = time.time()
             try:
                 run_once(cfg)
+                alerts.ok(cfg, ("login", "binotel"), t0)
             except Exception as e:
                 log.exception("Сбой запуска: %s", e)
             try:
                 from calendar_out import sync as cal_sync
                 n = cal_sync(cfg)
+                alerts.ok(cfg, ("calendar",), t0)
                 if n:
                     log.info("Календар: нових зустрічей %d", n)
             except Exception as e:

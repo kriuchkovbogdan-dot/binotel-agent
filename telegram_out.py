@@ -35,6 +35,7 @@ MATCH = {
     "dombrovska": ["домбровс", "dombrovs"],
     "gorohov": ["горохов", "gorohov", "gorokhov", "horokhov"],
     "report": ["звіт", "звит", "отчет", "отчёт"],  # група для щоденного звіту
+    "errors": ["помилк", "ошибк", "error"],  # група для сповіщень про збої
 }
 
 
@@ -108,7 +109,7 @@ def poll(bot):
                 known[str(chat["id"])] = chat.get("title", "")
         msg = u.get("message") or u.get("channel_post") or {}
         text = (msg.get("text") or "").strip()
-        if text.lower().startswith(("/scan", "/report")):
+        if text.lower().startswith(("/scan", "/report", "/status")):
             queue.append({"chat": str(msg["chat"]["id"]), "msg": msg.get("message_id"), "text": text,
                           "date": msg.get("date", 0)})
     _save(CHATS, known)
@@ -129,7 +130,7 @@ def find_chats(cfg, bot):
             result[prof] = manual
             continue
         for cid, title in known.items():
-            if prof != "report" and any(w in title.lower() for w in MATCH["report"]):
+            if prof not in ("report", "errors") and any(w in title.lower() for w in MATCH["report"] + MATCH["errors"]):
                 continue  # «Звіт Мазур» — це група звіту, а не менеджера
             if title != "__migrated__" and any(w in title.lower() for w in words):
                 result[prof] = cid
@@ -199,7 +200,7 @@ def push(cfg, items):
 
 
 NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс", "kryuchkov": "Крючков",
-         "dombrovska": "Домбровська", "gorohov": "Горохов", "report": "Звіт"}
+         "dombrovska": "Домбровська", "gorohov": "Горохов", "report": "Звіт", "errors": "Помилки"}
 HELLO = Path("data/telegram_hello.json")
 
 
@@ -221,6 +222,8 @@ def hello(cfg):
             try:
                 what = (f"Щодня о {os.environ.get('REPORT_HOUR', '20')}:00 (час Києва) сюди приходитиме звіт за день. "
                         "Отримати зараз: /report" if prof == "report" else
+                        "Сюди одразу приходитимуть повідомлення, якщо щось зламається. Перевірити: /status"
+                        if prof == "errors" else
                         "Сюди надходитимуть дзвінки з групами VIP ПОТЕНЦІАЛ і ГОТОВИЙ РОЗБИРАТИСЬ.")
                 bot.call("sendMessage", {"chat_id": cid, "text": f"✅ Агент підключено ({NAMES.get(prof, prof)}). {what}"})
                 done.add(f"{prof}|{cid}")
@@ -236,7 +239,7 @@ def hello(cfg):
 
 
 def take_commands(cfg):
-    """Команди /scan і /report з наших груп (не старші за добу). Повертає [(chat_id, msg_id, номер, текст)]."""
+    """Команди /scan, /report і /status з наших груп (не старші за добу). Повертає [(chat_id, msg_id, номер, текст)]."""
     token = _token(cfg)
     if not token:
         return []
@@ -252,6 +255,8 @@ def take_commands(cfg):
             continue
         if c["text"].lower().startswith("/report") and c["chat"] != str(chats.get("report")):
             continue  # звіт по всіх менеджерах — лише в групі звіту
+        if c["text"].lower().startswith("/status") and c["chat"] not in (str(chats.get("report")), str(chats.get("errors"))):
+            continue
         digits = "".join(ch for ch in c["text"] if ch.isdigit())
         out.append((c["chat"], c["msg"], digits[-9:] if len(digits) >= 9 else "", c["text"]))
     return out

@@ -116,4 +116,9 @@ for item in os.environ.get("SCAN_CLIENTS", "").split(","):
 args = os.environ.get("AGENT_ARGS", "").strip() or f"--loop {int(os.environ.get('LOOP_MIN', '30'))}"
 print("Запуск: python main.py", args, flush=True)
 os.chdir(APP)
-sys.exit(subprocess.call([sys.executable, "main.py", *shlex.split(args)]))
+rc = subprocess.call([sys.executable, "main.py", *shlex.split(args)])
+if rc not in (0, 75, -15):  # 75 — завис і вже повідомив сам; -15 — звичайна зупинка під час оновлення
+    import alerts
+    alerts.notify(cfg, f"🛑 Агент зупинився через збій (код {rc}). Railway спробує запустити його знову. "
+                       "Якщо повідомлення повторюється — потрібно дивитись логи Railway.")
+sys.exit(rc)
