@@ -70,6 +70,7 @@ Python 3.12 · Playwright (Binotel web cabinet) · Claude API (analysis) · Open
 | `BINOTEL_SESSION_B64` | Binotel sign-in, exported from your PC with `export_for_railway.py` |
 | `TELEGRAM_BOT_TOKEN` | *optional* — bot from @BotFather, added to groups named after managers |
 | `GOOGLE_CALENDAR_ID` | *optional* — calendar shared with the service account ("make changes to events") |
+| `REPORT_HOUR` | *optional* — hour (Kyiv time) of the daily report, sent to the Telegram group with «Звіт» in its name (default 20) |
 | `LOOP_MIN` | *optional* — how often to check, minutes (default 30) |
 
 Railway builds the Docker image and starts the agent. Progress and errors show in the logs and on the `Статус агента` sheet.

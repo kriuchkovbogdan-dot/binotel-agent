@@ -148,7 +148,15 @@ def scan_commands(cfg):
     from telegram_out import take_commands, reply, send_result
     from profiles import by_key
     from analyzer import NO_TALK
-    for chat, msg, num in take_commands(cfg):
+    for chat, msg, num, text in take_commands(cfg):
+        if text.lower().startswith("/report"):
+            import report
+            day = report.parse_day(text)
+            if day:
+                report.send(cfg, chat, day)
+            else:
+                reply(cfg, chat, "Напишіть дату так: /report 22.12.2026", msg)
+            continue
         if not num:
             reply(cfg, chat, "Напишіть номер: /scan 0671234567", msg)
             continue
@@ -290,6 +298,11 @@ def main():
                     scan_commands(cfg)
                 except Exception as e:
                     log.warning("Telegram /scan: %s", e)
+                try:
+                    import report
+                    report.daily(cfg)
+                except Exception as e:
+                    log.warning("Звіт: %s", e)
                 time.sleep(60)
     run_once(cfg)
 

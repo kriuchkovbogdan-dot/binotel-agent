@@ -34,6 +34,7 @@ MATCH = {
     "kryuchkov": ["крючков", "kryuchkov", "kriuchkov"],
     "dombrovska": ["домбровс", "dombrovs"],
     "gorohov": ["горохов", "gorohov", "gorokhov", "horokhov"],
+    "report": ["звіт", "звит", "отчет", "отчёт"],  # група для щоденного звіту
 }
 
 
@@ -107,7 +108,7 @@ def poll(bot):
                 known[str(chat["id"])] = chat.get("title", "")
         msg = u.get("message") or u.get("channel_post") or {}
         text = (msg.get("text") or "").strip()
-        if text.lower().startswith("/scan"):
+        if text.lower().startswith(("/scan", "/report")):
             queue.append({"chat": str(msg["chat"]["id"]), "msg": msg.get("message_id"), "text": text,
                           "date": msg.get("date", 0)})
     _save(CHATS, known)
@@ -128,6 +129,8 @@ def find_chats(cfg, bot):
             result[prof] = manual
             continue
         for cid, title in known.items():
+            if prof != "report" and any(w in title.lower() for w in MATCH["report"]):
+                continue  # «Звіт Мазур» — це група звіту, а не менеджера
             if title != "__migrated__" and any(w in title.lower() for w in words):
                 result[prof] = cid
     return result
@@ -196,7 +199,7 @@ def push(cfg, items):
 
 
 NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс", "kryuchkov": "Крючков",
-         "dombrovska": "Домбровська", "gorohov": "Горохов"}
+         "dombrovska": "Домбровська", "gorohov": "Горохов", "report": "Звіт"}
 HELLO = Path("data/telegram_hello.json")
 
 
@@ -216,8 +219,10 @@ def hello(cfg):
             if f"{prof}|{cid}" in done:
                 continue
             try:
-                bot.call("sendMessage", {"chat_id": cid, "text": f"✅ Агент підключено ({NAMES.get(prof, prof)}). "
-                                         "Сюди надходитимуть дзвінки з групами VIP ПОТЕНЦІАЛ і ГОТОВИЙ РОЗБИРАТИСЬ."})
+                what = (f"Щодня о {os.environ.get('REPORT_HOUR', '20')}:00 (час Києва) сюди приходитиме звіт за день. "
+                        "Отримати зараз: /report" if prof == "report" else
+                        "Сюди надходитимуть дзвінки з групами VIP ПОТЕНЦІАЛ і ГОТОВИЙ РОЗБИРАТИСЬ.")
+                bot.call("sendMessage", {"chat_id": cid, "text": f"✅ Агент підключено ({NAMES.get(prof, prof)}). {what}"})
                 done.add(f"{prof}|{cid}")
                 _save(HELLO, sorted(done))
                 print(f"Группа {NAMES.get(prof, prof)} найдена, приветствие отправлено", flush=True)
@@ -231,22 +236,31 @@ def hello(cfg):
 
 
 def take_commands(cfg):
-    """Команди /scan з груп менеджерів (не старші за добу). Повертає [(chat_id, msg_id, номер)]."""
+    """Команди /scan і /report з наших груп (не старші за добу). Повертає [(chat_id, msg_id, номер, текст)]."""
     token = _token(cfg)
     if not token:
         return []
     bot = Bot(token)
     poll(bot)
-    allowed = {str(c) for c in find_chats(cfg, bot).values()}
+    chats = find_chats(cfg, bot)
+    allowed = {str(c) for c in chats.values()}
     queue = _load(COMMANDS, [])
     _save(COMMANDS, [])
     out = []
     for c in queue:
         if c["chat"] not in allowed or time.time() - c.get("date", 0) > 86400:
             continue
+        if c["text"].lower().startswith("/report") and c["chat"] != str(chats.get("report")):
+            continue  # звіт по всіх менеджерах — лише в групі звіту
         digits = "".join(ch for ch in c["text"] if ch.isdigit())
-        out.append((c["chat"], c["msg"], digits[-9:] if len(digits) >= 9 else ""))
+        out.append((c["chat"], c["msg"], digits[-9:] if len(digits) >= 9 else "", c["text"]))
     return out
+
+
+def report_chat(cfg):
+    """id групи для щоденного звіту або None."""
+    token = _token(cfg)
+    return find_chats(cfg, Bot(token)).get("report") if token else None
 
 
 def reply(cfg, chat, text, reply_to=None):
@@ -255,7 +269,15 @@ def reply(cfg, chat, text, reply_to=None):
     if reply_to:
         data["reply_to_message_id"] = reply_to
         data["allow_sending_without_reply"] = "true"
-    bot.call("sendMessage", data)
+    try:
+        bot.call("sendMessage", data)
+    except Migrated as m:  # група стала супергрупою — запам'ятовуємо новий id
+        known = _load(CHATS, {})
+        known[m.new_id] = known.get(str(chat), "")
+        known[str(chat)] = "__migrated__"
+        _save(CHATS, known)
+        data["chat_id"] = m.new_id
+        bot.call("sendMessage", data)
 
 
 def send_result(cfg, chat, call, note):
