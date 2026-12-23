@@ -204,17 +204,18 @@ NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Коза
 HELLO = Path("data/telegram_hello.json")
 
 
-def hello(cfg):
+def hello(cfg, quiet=False):
     """Знаходить групи і один раз пише в кожну «✅ Агент підключено». Пише в лог, що знайшов."""
     token = _token(cfg)
     if not token:
         return
     try:
         bot = Bot(token)
-        me = bot.call("getMe")
+        me = {} if quiet else bot.call("getMe")
         chats = find_chats(cfg, bot)
         known = _load(CHATS, {})
-        print(f"Telegram-бот @{me.get('username', '?')}. Группы, которые видит бот: {known or 'НИ ОДНОЙ'}", flush=True)
+        if not quiet:
+            print(f"Telegram-бот @{me.get('username', '?')}. Группы, которые видит бот: {known or 'НИ ОДНОЙ'}", flush=True)
         done = set(_load(HELLO, []))
         for prof, cid in chats.items():
             if f"{prof}|{cid}" in done:
@@ -231,7 +232,7 @@ def hello(cfg):
             except Exception as e:
                 print(f"Группа {NAMES.get(prof, prof)}: не удалось написать: {e}", flush=True)
         for prof in ("partners", "mazur", "kozak", "grubelyas", "dombrovska", "gorohov"):
-            if prof not in chats:
+            if prof not in chats and not quiet:
                 print(f"Группа для {NAMES[prof]} НЕ найдена — напишите в этой группе /start", flush=True)
     except Exception as e:
         print("Проверка Telegram не прошла:", e, flush=True)

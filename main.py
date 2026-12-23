@@ -304,6 +304,7 @@ def main():
             end = time.time() + args.loop * 60
             while time.time() < end:  # поки чекаємо — щохвилини перевіряємо команди /scan у Telegram
                 try:
+                    hello(cfg, quiet=True)  # нову групу підключаємо за хвилину, а не через пів години
                     scan_commands(cfg)
                 except Exception as e:
                     log.warning("Telegram /scan: %s", e)
