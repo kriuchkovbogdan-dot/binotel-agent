@@ -1,6 +1,6 @@
 """Сповіщення про збої в Telegram.
 
-Група: та, в назві якої є «Помилки» (або «Ошибки»); якщо такої немає — група «Звіт».
+Група — та сама, що й для щоденного звіту: у назві є «Звіт» (або «Помилки»).
 Ловить усі попередження й помилки агента, пояснює їх простими словами, що робити,
 і не повторює ту саму проблему частіше, ніж раз на REPEAT годин.
 Також помічає: зависання (і перезапускає агента), падіння, та що агент був вимкнений.
@@ -123,14 +123,14 @@ def _state():
 
 
 def notify(cfg, text):
-    """Надсилає в групу «Помилки» (або «Звіт»). True — надіслано."""
+    """Надсилає в групу «Звіт». True — надіслано."""
     import telegram_out as tg
     try:
         token = tg._token(cfg)
         if not token:
             return False
         chats = tg.find_chats(cfg, tg.Bot(token))
-        chat = chats.get("errors") or chats.get("report")
+        chat = chats.get("report")
         if not chat:
             return False
         tg.reply(cfg, chat, text)
