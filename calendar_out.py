@@ -21,7 +21,8 @@ SENT = Path("data/calendar_sent.json")
 TZ = "Europe/Kyiv"
 API = "https://www.googleapis.com/calendar/v3/calendars/{cal}/events"
 NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач",
-         "grubelyas": "Грубеляс", "kryuchkov": "Крючков"}
+         "grubelyas": "Грубеляс", "kryuchkov": "Крючков",
+         "dombrovska": "Домбровська", "gorohov": "Горохов"}
 # у спільний календар — лише ці менеджери, кожен своїм кольором (colorId подій Google Calendar)
 CAL_PROFILES = {"partners", "grubelyas", "kryuchkov"}
 COLORS = {"partners": "9", "grubelyas": "10", "kryuchkov": "11"}  # синій, зелений, червоний

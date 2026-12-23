@@ -32,6 +32,8 @@ MATCH = {
     "clients": ["деркач", "derkach"],
     "grubelyas": ["грубеляс", "grubelyas", "grubelias"],
     "kryuchkov": ["крючков", "kryuchkov", "kriuchkov"],
+    "dombrovska": ["домбровс", "dombrovs"],
+    "gorohov": ["горохов", "gorohov", "gorokhov", "horokhov"],
 }
 
 
@@ -193,7 +195,8 @@ def push(cfg, items):
     return ok
 
 
-NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс", "kryuchkov": "Крючков"}
+NAMES = {"partners": "Катунін", "mazur": "Мазур", "kozak": "Козак", "clients": "Деркач", "grubelyas": "Грубеляс", "kryuchkov": "Крючков",
+         "dombrovska": "Домбровська", "gorohov": "Горохов"}
 HELLO = Path("data/telegram_hello.json")
 
 
@@ -220,7 +223,7 @@ def hello(cfg):
                 print(f"Группа {NAMES.get(prof, prof)} найдена, приветствие отправлено", flush=True)
             except Exception as e:
                 print(f"Группа {NAMES.get(prof, prof)}: не удалось написать: {e}", flush=True)
-        for prof in ("partners", "mazur", "kozak", "grubelyas"):
+        for prof in ("partners", "mazur", "kozak", "grubelyas", "dombrovska", "gorohov"):
             if prof not in chats:
                 print(f"Группа для {NAMES[prof]} НЕ найдена — напишите в этой группе /start", flush=True)
     except Exception as e:
